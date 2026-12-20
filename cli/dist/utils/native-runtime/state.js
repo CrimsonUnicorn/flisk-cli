@@ -99,6 +99,9 @@ export function runServicesRecord(services) {
             ...(service.unhealthyReason ? { unhealthy: service.unhealthyReason } : {}),
             ...(service.gaveUp ? { failed: true } : {}),
             ...(service.lastExitCode !== undefined ? { lastExitCode: service.lastExitCode } : {}),
+            ...(service.restartCount !== undefined ? { restartCount: service.restartCount } : {}),
+            ...(service.lastRestartAt !== undefined ? { lastRestartAt: service.lastRestartAt } : {}),
+            ...(service.crashLooping ? { crashLooping: true } : {}),
         };
     }
     return record;
@@ -142,6 +145,9 @@ export function nativeServiceStates(projectRoot, services) {
                 name,
                 withExitCode({ status: "error", reason: "exited repeatedly; the supervisor gave up" }),
             ];
+        }
+        if (service.crashLooping) {
+            return [name, withExitCode({ status: "error", reason: "crash-looping" })];
         }
         if (!service.pid || !isProcessAlive(service.pid)) {
             // A one-shot job is not restarted: one that exited 0 is done, one that did not has failed.

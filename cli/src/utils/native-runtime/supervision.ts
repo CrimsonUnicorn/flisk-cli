@@ -435,6 +435,8 @@ export async function restartSupervisedService(
     service.isReady = false;
     service.gaveUp = false;
     service.quickCrashes = 0;
+    service.restartTimestamps = [];
+    service.crashLooping = false;
     service.waitingFor = undefined;
     host.note(name, "restarting (requested)");
     host.spawn(service);

@@ -53,6 +53,9 @@ export interface NativeRunState {
       failed?: boolean;
       /** Last exit code of the service's process, null when a signal ended it; absent while it has not exited. */
       lastExitCode?: number | null;
+      restartCount?: number;
+      lastRestartAt?: number;
+      crashLooping?: boolean;
     }
   >;
 }
@@ -139,6 +142,9 @@ export function runServicesRecord(
       waitingFor?: string[];
       unhealthyReason?: string;
       lastExitCode?: number | null;
+      restartCount?: number;
+      lastRestartAt?: number;
+      crashLooping?: boolean;
     }
   >,
 ): NativeRunState["services"] {
@@ -158,6 +164,9 @@ export function runServicesRecord(
       ...(service.unhealthyReason ? { unhealthy: service.unhealthyReason } : {}),
       ...(service.gaveUp ? { failed: true } : {}),
       ...(service.lastExitCode !== undefined ? { lastExitCode: service.lastExitCode } : {}),
+      ...(service.restartCount !== undefined ? { restartCount: service.restartCount } : {}),
+      ...(service.lastRestartAt !== undefined ? { lastRestartAt: service.lastRestartAt } : {}),
+      ...(service.crashLooping ? { crashLooping: true } : {}),
     };
   }
   return record;
@@ -208,6 +217,9 @@ export function nativeServiceStates(
           name,
           withExitCode({ status: "error", reason: "exited repeatedly; the supervisor gave up" }),
         ];
+      }
+      if (service.crashLooping) {
+        return [name, withExitCode({ status: "error", reason: "crash-looping" })];
       }
       if (!service.pid || !isProcessAlive(service.pid)) {
         // A one-shot job is not restarted: one that exited 0 is done, one that did not has failed.
