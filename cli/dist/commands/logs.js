@@ -113,7 +113,7 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
     .option("--unhealthy", "Only services that are failing or still starting", false)
     .option("--port <n>", "Tilt UI port for Docker runtime (default: TILT_PORT, then the project's saved port, then 10350)")
     .option("--json", "Output one JSON object and exit", false)
-    .addHelpText("after", "\nCurrent local-process logs warn about recent restarts or a crash loop. Use --run previous to see the previous run's output.\n\nExamples:\n  flisk logs --tail 50\n  flisk logs --service orders-api --since 5m\n  flisk logs --service orders-api --run previous\n  flisk logs --unhealthy --json\n  flisk logs --service orders-api --source runtime --json\n  flisk logs --json --after 42")
+    .addHelpText("after", "\nFor local processes, current logs warn on stderr about automatic restarts in the last 60 seconds or an active crash loop. With --json, see data.restarts for restart details and the next command. Use --run previous to read the previous process's output.\n\nExamples:\n  flisk logs --tail 50\n  flisk logs --service orders-api --since 5m\n  flisk logs --service orders-api --run previous\n  flisk logs --unhealthy --json\n  flisk logs --service orders-api --source runtime --json\n  flisk logs --json --after 42")
     .action(async (options, command) => {
     let secrets = [];
     const fail = (code, rawMessage, exitCode = 1, suggestions = []) => {
