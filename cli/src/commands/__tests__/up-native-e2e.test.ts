@@ -144,7 +144,7 @@ describe("flisk up with local processes (no Docker, no Tilt)", () => {
       import { createServer } from "node:http";
       createServer((req, res) => {
         res.end("ok");
-        if (req.url === "/crash") setTimeout(() => process.exit(1), 20);
+        if (req.url === "/crash") setTimeout(() => { console.error("BOOM late crash"); process.exit(1); }, 20);
       }).listen(Number(process.env.PORT));
     `,
     );
@@ -170,6 +170,20 @@ describe("flisk up with local processes (no Docker, no Tilt)", () => {
       );
     }
     expect((await fetch(localUrl(port, "/health"))).ok).toBe(true);
+    const logs = runFlisk(["logs", "--service", "api"], { cwd: root, env });
+    expect(logs.status).toBe(0);
+    expect(logs.stderr).toContain("api restarted 3 times (last exit code: 1, crash-looping)");
+    expect(logs.stderr).toContain("flisk logs --service api --run previous");
+    const previous = runFlisk(["logs", "--service", "api", "--run", "previous"], {
+      cwd: root,
+      env,
+    });
+    expect(previous.status).toBe(0);
+    expect(previous.stdout).toContain("BOOM late crash");
+    const logJson = runFlisk(["logs", "--service", "api", "--json"], { cwd: root, env });
+    expect(parseEnvelope(logJson.stdout).data.restarts).toMatchObject([
+      { name: "api", restartCount: 3, lastExitCode: 1, crashLooping: true },
+    ]);
     const status = runFlisk(["status", "--json", "--strict"], { cwd: root, env });
     expect(status.status).toBe(1);
     const report = parseEnvelope(status.stdout).data;

@@ -36,6 +36,7 @@ it("documents --run for reading one run of a local service", () => {
   logsCommand.outputHelp();
   expect(help).toContain("--run <run>");
   expect(help).toContain("flisk logs --service orders-api --run previous");
+  expect(help).toContain("warn about recent restarts or a crash loop");
 });
 
 it("documents the accepted --after cursor range", () => {
