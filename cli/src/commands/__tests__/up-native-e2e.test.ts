@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanEnv,
   createTempDir,
@@ -22,7 +22,7 @@ import {
   parseEnvelope,
   runFlisk,
 } from "../../test-support/index.js";
-import { localUrl } from "../../utils/native-runtime.js";
+import { localUrl, readNativeRunState } from "../../utils/native-runtime.js";
 
 const FIXTURE = join(__dirname, "../../../../tests/fixtures/unopinionated");
 
@@ -122,6 +122,97 @@ function exitOf(child: ChildProcess): Promise<number | null> {
 }
 
 describe("flisk up with local processes (no Docker, no Tilt)", () => {
+  it("reports a crash loop after readiness in status, wait and repeated up --wait (#999)", async () => {
+    const port = await freePort();
+    const root = createTempProject({
+      projectJson: { project: { name: "native-crash-loop" } },
+      resources: {
+        api: {
+          appName: "api",
+          appType: "backend",
+          command: "node server.mjs",
+          port,
+          healthCheckPath: "/health",
+        },
+      },
+    });
+    const machine = machineWithoutDocker(createTempDir());
+    const env = machine.env;
+    writeFileSync(
+      join(root, "services", "api", "server.mjs"),
+      `
+      import { createServer } from "node:http";
+      createServer((req, res) => {
+        res.end("ok");
+        if (req.url === "/crash") setTimeout(() => process.exit(1), 20);
+      }).listen(Number(process.env.PORT));
+    `,
+    );
+    const { child, line } = await startUp(root, env);
+    expect(parseEnvelope(line).data.ok).toBe(true);
+    const healthy = runFlisk(["up", "--wait", "--json", "--wait-timeout", "10"], {
+      cwd: root,
+      env,
+    });
+    expect(healthy.status).toBe(0);
+    expect(parseEnvelope(healthy.stdout).data.ok).toBe(true);
+
+    for (let count = 1; count <= 3; count += 1) {
+      expect((await fetch(localUrl(port, "/crash"))).ok).toBe(true);
+      await vi.waitFor(
+        () => {
+          expect(readNativeRunState(root)?.services.api).toMatchObject({
+            restartCount: count,
+            ready: true,
+          });
+        },
+        { timeout: 10_000 },
+      );
+    }
+    expect((await fetch(localUrl(port, "/health"))).ok).toBe(true);
+    const status = runFlisk(["status", "--json", "--strict"], { cwd: root, env });
+    expect(status.status).toBe(1);
+    const report = parseEnvelope(status.stdout).data;
+    expect(report.readiness).toMatchObject({
+      ready: false,
+      failures: [{ name: "api", message: "crash-looping" }],
+    });
+    expect(report.resources[0]).toMatchObject({
+      name: "api",
+      status: "error",
+      statusReason: "crash-looping",
+      restartCount: 3,
+      lastExitCode: 1,
+      crashLooping: true,
+    });
+    const textStatus = runFlisk(["status"], { cwd: root, env });
+    expect(textStatus.stdout).toContain("crash-looping");
+    expect(textStatus.stdout).toContain("restarts: 3, last exit code: 1");
+    const wait = runFlisk(["wait", "--timeout", "5", "--json"], { cwd: root, env });
+    expect(wait.status).toBe(1);
+    expect(parseEnvelope(wait.stdout).data).toMatchObject({
+      ready: false,
+      state: "failed",
+      unhealthy: ["api"],
+      services: [
+        { name: "api", status: "error", restartCount: 3, lastExitCode: 1, crashLooping: true },
+      ],
+    });
+    const textWait = runFlisk(["wait", "--timeout", "5"], { cwd: root, env });
+    expect(textWait.status).toBe(1);
+    expect(textWait.stderr).toContain("crash-looping");
+    const up = runFlisk(["up", "--wait", "--json", "--wait-timeout", "10"], { cwd: root, env });
+    expect(up.status).toBe(1);
+    expect(parseEnvelope(up.stdout).data).toMatchObject({
+      ok: false,
+      alreadyRunning: true,
+      failures: [{ name: "api", reason: "crash-looping", exitCode: 1 }],
+    });
+    expect((await fetch(localUrl(port, "/health"))).ok).toBe(true);
+    expect(runFlisk(["down", "--json"], { cwd: root, env }).status).toBe(0);
+    expect(await exitOf(child)).toBe(0);
+  }, 90_000);
+
   it.each([false, true])(
     "leaves the project registry untouched in a dry run (record exists: %s)",
     async (existing) => {
