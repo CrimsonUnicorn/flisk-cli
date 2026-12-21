@@ -469,6 +469,7 @@ export const logsCommand = addProjectOption(attachNoPositionalHint(new Command("
                   notRunning(states?.[name]?.status ?? "unknown")
                 )
                   return [];
+                // The recent-restart warning uses the same 60-second window as CRASH_LOOP_WINDOW_MS in the supervisor.
                 if (
                   !service.crashLooping &&
                   (service.lastRestartAt === undefined || now - service.lastRestartAt > 60_000)

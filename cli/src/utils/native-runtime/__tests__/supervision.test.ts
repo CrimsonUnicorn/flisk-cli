@@ -311,6 +311,7 @@ describe("restartSupervisedService", () => {
     const service = baseService({
       crashLooping: true,
       restartCount: 4,
+      lastRestartAt: Date.now(),
       restartTimestamps: [1, 2, 3, 4],
       quickCrashes: 2,
       lastExitCode: 1,
@@ -326,6 +327,7 @@ describe("restartSupervisedService", () => {
     expect(service).toMatchObject({
       crashLooping: false,
       restartCount: 4,
+      lastRestartAt: undefined,
       restartTimestamps: [],
       quickCrashes: 0,
       lastExitCode: 1,

@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDir, makeResource } from "../../../test-support/index.js";
+import { processStartTime } from "../../process-identity.js";
 import { planNativeRun } from "../plan.js";
 import { STARTUP_ERROR_REASON } from "../startup-error.js";
 import { nativeRunStatePath, nativeServiceStates, readNativeRunState } from "../state.js";
@@ -89,13 +90,24 @@ describe("crash loops after readiness (#999)", () => {
       root,
     );
     const notes: string[] = [];
+    let holdIdentity = false;
+    let releaseIdentity = () => {};
+    const pendingIdentity = new Promise<void>((resolve) => {
+      releaseIdentity = resolve;
+    });
     const supervisor = new NativeSupervisor(
       root,
       plan.services,
       {
         onNote: (_name, message) => notes.push(message),
       },
-      { restartDelayMs: 10 },
+      {
+        restartDelayMs: 10,
+        startTimeOf: async (pid) => {
+          if (holdIdentity) await pendingIdentity;
+          return processStartTime(pid);
+        },
+      },
     );
     supervisors.push(supervisor);
     expect(await supervisor.start()).toEqual([]);
@@ -116,7 +128,20 @@ describe("crash loops after readiness (#999)", () => {
     try {
       for (let count = 1; count <= 3; count += 1) {
         offset += 12_000;
+        holdIdentity = count === 3;
         await fetch(`http://localhost:${port}/crash`);
+        if (holdIdentity) {
+          await vi.waitFor(() => {
+            expect(readNativeRunState(root)?.services.api).toMatchObject({
+              restartCount: count,
+              lastExitCode: 1,
+              lastRestartAt: expect.any(Number),
+              crashLooping: true,
+              ready: false,
+            });
+          });
+          releaseIdentity();
+        }
         await vi.waitFor(() => {
           expect(readNativeRunState(root)?.services.api).toMatchObject({
             restartCount: count,
@@ -143,6 +168,7 @@ describe("crash loops after readiness (#999)", () => {
       );
       expect(readNativeRunState(root)?.services.api?.restartCount).toBe(3);
     } finally {
+      releaseIdentity();
       timer.mockRestore();
       clock.mockRestore();
     }

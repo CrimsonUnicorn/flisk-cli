@@ -486,6 +486,7 @@ export class NativeSupervisor {
             }
             this.onExit(service, child, code, signal);
         });
+        // Publish the new PID and restart metadata even while the identity lookup and readiness probe are pending.
         this.saveState();
     }
     onExit(service, child, code, signal) {

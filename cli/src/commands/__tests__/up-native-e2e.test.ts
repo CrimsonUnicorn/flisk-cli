@@ -261,6 +261,21 @@ describe("flisk up with local processes (no Docker, no Tilt)", () => {
       failures: [{ name: "api", reason: "crash-looping", exitCode: 1 }],
     });
     expect((await fetch(localUrl(port, "/health"))).ok).toBe(true);
+    const restarted = runFlisk(["restart", "api", "--json"], { cwd: root, env });
+    expect(restarted.status).toBe(0);
+    const restartedService = readNativeRunState(root)?.services.api;
+    expect(restartedService).toMatchObject({
+      restartCount: 3,
+      ready: true,
+    });
+    expect(restartedService?.crashLooping).toBeUndefined();
+    expect(restartedService?.lastRestartAt).toBeUndefined();
+    const restartedLogs = runFlisk(["logs", "--service", "api"], { cwd: root, env });
+    expect(restartedLogs.status).toBe(0);
+    expect(restartedLogs.stderr).not.toContain("--run previous");
+    const restartedJson = runFlisk(["logs", "--service", "api", "--json"], { cwd: root, env });
+    expect(restartedJson.status).toBe(0);
+    expect(parseEnvelope(restartedJson.stdout).data).not.toHaveProperty("restarts");
     expect(runFlisk(["down", "--json"], { cwd: root, env }).status).toBe(0);
     expect(await exitOf(child)).toBe(0);
   }, 90_000);
